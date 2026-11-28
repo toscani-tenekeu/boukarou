@@ -4,7 +4,7 @@
 
 **A free, self-hosted control panel for Linux containers.** Install it on your own server, create accounts for the people you trust, give each one the limits you want, and let them run their own containers: SSH access, a root console in the browser, snapshots, metrics and custom domains with HTTPS.
 
-Boukarou is the open-source edition of [KmerHosting LXC](https://lxc.kmerhosting.com). It has the same container features, with no billing: everything is free and unlimited, except for the limits you set.
+Boukarou is the open-source edition of [KmerHosting LXC VPS Hosting](https://lxc.kmerhosting.com). It has the same container features, with no billing: everything is free and unlimited, except for the limits you set.
 
 > A *boukarou* is the round hut of Cameroon's villages: small, sturdy and self-contained, like a container.
 
