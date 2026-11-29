@@ -1,0 +1,55 @@
+name: Auto release
+# When CI passes on main, publish a new version automatically.
+# Minor bump if a change since the last release adds something (title starts with Add, New or feat), patch otherwise.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: write
+concurrency: auto-release
+jobs:
+  release:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Work out the next version
+        id: next
+        run: |
+          cur=$(node -p "require('./package.json').version")
+          last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+          if [ -z "$last" ]; then
+            v="$cur"; range="HEAD"
+          else
+            range="$last..HEAD"
+            if [ -z "$(git log "$range" --format=%H -- . ':!*.md' ':!docs' ':!.github')" ]; then
+              echo "Nothing to release since $last"; echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            IFS=. read -r a b c <<< "${last#v}"
+            if git log "$range" --format=%s --no-merges | grep -qiE '^(add|new|feat)'; then b=$((b+1)); c=0; else c=$((c+1)); fi
+            v="$a.$b.$c"
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          git log "$range" --format='- %s' --no-merges | grep -v -- '- Release v' | head -50 > notes.md
+          [ -s notes.md ] || echo "- Maintenance release" > notes.md
+      - name: Bump, tag and publish
+        if: steps.next.outputs.skip != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${{ steps.next.outputs.version }}
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "$(node -p "require('./package.json').version")" != "$v" ]; then
+            node -e "const f='package.json',p=require('./'+f);p.version='$v';require('fs').writeFileSync(f,JSON.stringify(p,null,2)+'\n')"
+            git commit -am "Release v$v [skip ci]"
+            git push origin HEAD:main
+          fi
+          git tag -a "v$v" -m "Boukarou $v"
+          git push origin "v$v"
+          gh release create "v$v" --title "Boukarou $v" --notes-file notes.md --verify-tag
