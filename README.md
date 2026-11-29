@@ -1,6 +1,17 @@
 <p align="center"><img src="docs/logo.svg" width="120" alt="Boukarou"></p>
 
-# Boukarou
+<h1 align="center">Boukarou</h1>
+
+<p align="center">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square"></a>
+  <img alt="Ubuntu" src="https://img.shields.io/badge/ubuntu-22.04%20%7C%2024.04%20%7C%2026.04-E95420?style=flat-square&logo=ubuntu&logoColor=white">
+  <img alt="LXD" src="https://img.shields.io/badge/runs%20on-LXD-333333?style=flat-square">
+  <a href="https://bun.sh"><img alt="Bun" src="https://img.shields.io/badge/built%20with-bun-000000?style=flat-square&logo=bun&logoColor=white"></a>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> · <a href="#features">Features</a> · <a href="#administration">Administration</a> · <a href="CONTRIBUTING.md">Contributing</a> · <a href="https://github.com/toscani-tenekeu/boukarou/issues/new/choose">Report a bug</a>
+</p>
 
 **A free, self-hosted control panel for Linux containers.** Install it on your own server, create accounts for the people you trust, give each one the limits you want, and let them run their own containers: SSH access, a root console in the browser, snapshots, metrics and custom domains with HTTPS.
 
@@ -9,6 +20,12 @@ Boukarou is the open-source edition of [KmerHosting LXC VPS Hosting](https://lxc
 > A *boukarou* is the round hut of Cameroon's villages: small, sturdy and self-contained, like a container.
 
 ![Container overview](docs/container.png)
+
+## Why
+
+Giving friends, students or a team their own Linux server usually means renting a VPS for each person, or handing out root on a shared machine. LXC containers are much lighter: one server can host many isolated systems, each with its own root, IP address and limits. Managing them by hand with `lxc` commands doesn't scale.
+
+Boukarou puts containers behind a simple web panel. People sign in and run their own systems, and you keep control of the limits.
 
 ## Features
 
@@ -134,6 +151,10 @@ bun run i18n         # list untranslated French strings
 ```
 
 Environment variables (all optional): `PORT`, `HOST`, `BOUKAROU_DATA_DIR`, `BOUKAROU_PROJECT`, `BOUKAROU_NETWORK`, `BOUKAROU_POOL`, `BOUKAROU_MANAGE_UFW=false`, `BOUKAROU_RESERVED_DOMAINS`.
+
+## Contributing
+
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
