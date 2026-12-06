@@ -2,68 +2,103 @@
 
 <h1 align="center">Boukarou</h1>
 
+<p align="center"><strong>A free, self-hosted control panel for LXC containers on your own Ubuntu server.</strong></p>
+
 <p align="center">
+  <a href="https://github.com/toscani-tenekeu/boukarou/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/toscani-tenekeu/boukarou/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/toscani-tenekeu/boukarou/actions/workflows/e2e.yml"><img alt="E2E" src="https://github.com/toscani-tenekeu/boukarou/actions/workflows/e2e.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square"></a>
-  <img alt="Ubuntu" src="https://img.shields.io/badge/ubuntu-22.04%20%7C%2024.04%20%7C%2026.04-E95420?style=flat-square&logo=ubuntu&logoColor=white">
-  <img alt="LXD" src="https://img.shields.io/badge/runs%20on-LXD-333333?style=flat-square">
+  <img alt="Ubuntu 22.04 | 24.04 | 26.04" src="https://img.shields.io/badge/ubuntu-22.04%20%7C%2024.04%20%7C%2026.04-E95420?style=flat-square&logo=ubuntu&logoColor=white">
+  <img alt="LXD 5.21" src="https://img.shields.io/badge/LXD-5.21-333333?style=flat-square">
   <a href="https://bun.sh"><img alt="Bun" src="https://img.shields.io/badge/built%20with-bun-000000?style=flat-square&logo=bun&logoColor=white"></a>
 </p>
 
-<p align="center">
-  <a href="#install">Install</a> · <a href="#features">Features</a> · <a href="#administration">Administration</a> · <a href="CONTRIBUTING.md">Contributing</a> · <a href="https://github.com/toscani-tenekeu/boukarou/issues/new/choose">Report a bug</a>
-</p>
+## Overview
 
-**Self-hosted control panel for Linux containers.** Install it on your own server, create accounts for the people you trust, give each one the limits you want, and let them run their own containers: SSH access, a root console in the browser, snapshots, metrics and custom domains with HTTPS.
+Boukarou puts LXC containers behind a simple web panel. You install it on a server you own, create accounts for the people you trust, give each one the limits you want, and they run their own Linux systems: root over SSH, a root console in the browser, snapshots, metrics and custom domains with HTTPS.
 
-Boukarou is the open-source edition of [KmerHosting LXC VPS Hosting](https://lxc.kmerhosting.com). It has the same container features, with no billing: everything is free and unlimited, except for the limits you set.
+It is the open-source edition of [KmerHosting LXC VPS Hosting](https://lxc.kmerhosting.com): the same container features, with no billing. Everything is free; the only limits are the ones you set.
 
 > A *boukarou* is the round hut of Cameroon's villages: small, sturdy and self-contained, like a container.
 
 ![Container overview](docs/container.png)
 
-## Why
+## Table of contents
 
-Giving friends, students or a team their own Linux server usually means renting a VPS for each person, or handing out root on a shared machine. LXC containers are much lighter: one server can host many isolated systems, each with its own root, IP address and limits. Managing them by hand with `lxc` commands doesn't scale.
-
-Boukarou puts containers behind a simple web panel. People sign in and run their own systems, and you keep control of the limits.
+- [Features](#features)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Upgrading](#upgrading)
+- [Configuration](#configuration)
+- [CLI reference](#cli-reference)
+- [Usage](#usage)
+- [Architecture](#architecture)
+- [Development](#development)
+- [Testing and CI](#testing-and-ci)
+- [Project structure](#project-structure)
+- [Contributing](#contributing)
+- [Security](#security)
+- [License](#license)
 
 ## Features
 
 **For users**
-- Create containers from more than 30 systems: Ubuntu, Debian, Alpine, Rocky, AlmaLinux, CentOS Stream, Fedora, Arch, openSUSE and more.
-- Pick the vCPU, memory and disk for each container, and resize later. CPU and memory change live.
-- SSH on a dedicated port per container, with a generated root password and an optional SSH key.
-- Root terminal in the browser.
-- Start, stop, restart, freeze and unfreeze, reinstall to a fresh system, and delete.
-- Snapshots: take, restore, delete.
-- CPU, memory, network and disk charts, plus monthly traffic.
-- Custom domains: point a domain at the server and get HTTPS through Let's Encrypt.
+
+- Containers from 35 systems: Ubuntu, Debian, Alpine, Rocky Linux, AlmaLinux, CentOS Stream, Fedora, Amazon Linux, Arch, Gentoo, Oracle Linux, openEuler, openSUSE, Devuan, Linux Mint and ALT Linux.
+- vCPU, memory and disk chosen per container, and resized later (CPU and memory change live, disk only grows).
+- SSH on a dedicated port per container, with a generated root password (shown once) and an optional SSH public key.
+- A root console in the browser.
+- Start, stop, restart, freeze, unfreeze, reinstall to a fresh system, and delete.
+- Snapshots: take, restore and delete.
+- CPU, memory, disk and network charts, and monthly traffic.
+- Custom domains with HTTPS (nginx reverse proxy and Let's Encrypt).
 - Two-factor sign-in (TOTP), English and French, light and dark themes.
 
 ![Containers list](docs/containers.png)
 
 **For the administrator** (`/admin`)
-- Create users with a username and a temporary password. Users choose their own password at first sign-in.
-- Per-user limits, each one optional: containers, total vCPU, memory and disk, snapshots per container, monthly traffic per container, domains.
-- Containers that go over their monthly traffic are slowed to 1 kbit/s until the 1st of the next month.
-- See and manage every container, follow the activity log, and choose which systems users can install.
-- Host health: CPU load, memory and storage pool usage.
 
-![New container](docs/new-container.png)
+- One administrator account, created at installation; sign-in is by username and password.
+- Users with a temporary password; they choose their own at first sign-in.
+- Optional per-user limits: containers, total vCPU, memory and disk, snapshots per container, monthly traffic per container, and domains.
+- Containers over their monthly traffic are slowed to 1 kbit/s until the next month.
+- Every container on the server, the activity log, default limits for new users, and the systems users may install.
+- Host health: load, memory, storage pool usage and LXD version.
 
-## Install
+![Admin overview](docs/admin-overview.png)
 
-You need a fresh **Ubuntu 22.04, 24.04 or 26.04** server: a KVM VPS or a dedicated machine. It cannot be an LXC/OpenVZ container itself. Run as root:
+## Requirements
+
+- **Ubuntu 22.04, 24.04 or 26.04** (the installer refuses other systems and versions older than 22.04).
+- A KVM virtual machine or a dedicated server, with systemd as PID 1. It cannot itself be a container (LXC, OpenVZ).
+- Root access.
+- At least 25 GB of free disk for containers when LXD is set up for the first time.
+- These ports reachable from the Internet:
+
+| Port | Use |
+| --- | --- |
+| `1974/tcp` | The panel (not needed when it is served on a domain) |
+| `2200-2999/tcp` | SSH into containers, one port each (the range can be changed in Settings) |
+| `80/tcp`, `443/tcp` | Custom domains and certificates |
+
+When UFW is active, the installer opens these ports. If your provider has its own firewall, open them there too.
+
+## Installation
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/toscani-tenekeu/boukarou/main/deploy/install.sh | sudo bash
 ```
 
-The installer:
-- installs Bun, LXD, nginx and certbot;
-- creates a btrfs storage pool so disk limits are enforced;
-- starts the panel on port **1974**;
-- prints the administrator's username and generated password, **once**.
+[`deploy/install.sh`](deploy/install.sh) runs without questions and is safe to run again. It:
+
+1. checks the system (Ubuntu 22.04 or newer, systemd, not a container);
+2. installs `ca-certificates`, `curl`, `git`, `snapd` and `btrfs-progs`, and the latest Bun in `/opt/bun` (linked as `/usr/local/bin/bun`);
+3. installs nginx and certbot for custom domains, unless `BOUKAROU_NO_DOMAINS` is set or port 80 is already taken;
+4. installs LXD 5.21 from the snap store unless LXD is already installed (an existing LXD snap is kept as it is) and, when LXD has no storage pool yet, creates a btrfs pool so disk sizes are enforced;
+5. clones the code to `/opt/boukarou` and builds the web interface;
+6. writes `/etc/boukarou/boukarou.env`, installs the `boukarou` systemd service and the `boukarou` command, and starts the panel on port **1974**;
+7. sets the public address shown in SSH commands, and opens the firewall ports when UFW is active;
+8. prints the administrator's username (`admin`) and generated password **once**.
 
 Then open `http://SERVER_IP:1974/admin`.
 
@@ -73,89 +108,232 @@ To serve the panel itself on a domain with HTTPS, create the DNS record first, t
 curl -fsSL https://raw.githubusercontent.com/toscani-tenekeu/boukarou/main/deploy/install.sh | sudo BOUKAROU_DOMAIN=panel.example.com BOUKAROU_EMAIL=you@example.com bash
 ```
 
+The installer options are listed under [Configuration](#installer-options).
+
+## Upgrading
+
+```bash
+sudo boukarou update
+```
+
+This fetches the latest code of the installed branch (`BOUKAROU_BRANCH`, `main` by default), upgrades Bun, rebuilds the interface and restarts the service. Containers keep running.
+
+## Configuration
+
 ### Installer options
 
-| Variable | Default | Meaning |
+Set these in the environment of `install.sh`.
+
+| Variable | Default | Purpose |
 | --- | --- | --- |
-| `BOUKAROU_PORT` | `1974` | Panel port |
-| `BOUKAROU_DOMAIN` | none | Serve the panel on this domain with HTTPS |
-| `BOUKAROU_EMAIL` | none | Let's Encrypt contact |
-| `BOUKAROU_POOL_SIZE` | 60% of free disk | Size of the btrfs pool, for example `200GB`. Only used when LXD is set up for the first time |
-| `BOUKAROU_NO_DOMAINS` | none | Skip nginx and certbot. Custom domains stay off |
+| `BOUKAROU_PORT` | `1974` | Port of the panel (1024-65535) |
+| `BOUKAROU_DOMAIN` | none | Serve the panel on this domain with HTTPS; the panel then listens on 127.0.0.1 only |
+| `BOUKAROU_EMAIL` | none | Let's Encrypt contact for the panel's certificate |
+| `BOUKAROU_NO_DOMAINS` | none | Skip nginx and certbot; custom domains stay off |
+| `BOUKAROU_POOL_SIZE` | 60% of free disk | Size of the btrfs pool, for example `200GB`; only used when LXD is set up for the first time |
+| `BOUKAROU_BRANCH` | `main` | Branch to install and to follow with `boukarou update` |
+| `BOUKAROU_REPO` | this repository | Git URL to clone from |
 
-### Ports to open
+### Server environment
 
-| Port | Use |
+The service reads `/etc/boukarou/boukarou.env`. All variables are optional.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `NODE_ENV` | | `production` stores data in `/var/lib/boukarou` instead of `./data` |
+| `PORT` | `1974` | HTTP port |
+| `HOST` | `0.0.0.0` | Address to listen on |
+| `BOUKAROU_DATA_DIR` | `/var/lib/boukarou` (production), `./data` (development) | SQLite database and the initial administrator password file |
+| `BOUKAROU_PROJECT` | `boukarou` | LXD project that holds every container |
+| `BOUKAROU_NETWORK` | `boukaroubr0` | LXD bridge the containers use (created if missing) |
+| `BOUKAROU_POOL` | `default` | LXD storage pool |
+| `BOUKAROU_MANAGE_UFW` | `true` | Set to `false` so the panel never changes UFW rules |
+| `BOUKAROU_LXC_BINARY` | auto | Path of the `lxc` (or `incus`) client |
+| `BOUKAROU_LXD_SOCKET` | auto | Path of the LXD unix socket (used to locate container disks for metrics) |
+| `BOUKAROU_RESERVED_DOMAINS` | none | Comma-separated names that can never be attached to a container (the panel's own domain is added by the installer) |
+| `BOUKAROU_NGINX_SITES_AVAILABLE` | `/etc/nginx/sites-available` | Where custom-domain sites are written |
+| `BOUKAROU_NGINX_SITES_ENABLED` | `/etc/nginx/sites-enabled` | Where they are enabled |
+| `BOUKAROU_WEB_DIST` | `web/dist` | Built web interface |
+
+Panel settings (public address, SSH port range, Let's Encrypt email, default limits for new users, available systems) are changed in **Admin > Settings** and stored in the database.
+
+## CLI reference
+
+Run on the server, as root.
+
+| Command | What it does |
 | --- | --- |
-| `1974/tcp` | The panel (not needed when it is served on a domain) |
-| `2200–2999/tcp` | SSH into containers, one port each. The range can be changed in Settings |
-| `80/tcp`, `443/tcp` | Custom domains and certificates |
+| `boukarou doctor` | Checks the service, the HTTP port, Bun, LXD, the project, the storage pool, nginx and certbot |
+| `boukarou reset-admin-password` | Sets a new random administrator password, turns two-factor sign-in off and signs out every session |
+| `boukarou reset-admin-password --prompt` | Same, with a password you type |
+| `boukarou reset-password <username>` | New temporary password for a user, who must change it at next sign-in |
+| `boukarou users` | Lists accounts |
+| `boukarou set-public-host <ip or host>` | Address shown in SSH commands and used for custom domains |
+| `boukarou info` | Data directory, database, LXD project, network, pool, listen address and public address |
+| `boukarou init` | Creates the administrator if none exists and shows the initial password |
+| `boukarou update` | Updates to the latest version and restarts |
+| `boukarou restart` | Restarts the service |
+| `boukarou logs` | Follows the service logs |
+| `boukarou uninstall [--yes]` | Removes the panel, its database and settings. Containers, snapshots and the LXD project are kept. Without `--yes` it asks you to type `REMOVE` |
 
-When UFW is active, the installer opens these ports for you. If your cloud provider has its own firewall, open them there too.
+The administrator password cannot be changed from the web interface: use `boukarou reset-admin-password`.
 
-## Administration
+## Usage
 
-The administrator password can only be changed on the server:
+### Admin console
 
-```bash
-sudo boukarou reset-admin-password            # prints a new random password
-sudo boukarou reset-admin-password --prompt   # type your own
-```
+Sign in as `admin` and open `/admin`. **Overview** shows the host and LXD status, **Users** the accounts, **Containers** every container, **Activity** the log, and **Settings** the public address, SSH port range, default limits and available systems.
 
-Other commands:
+### Users and limits
 
-```bash
-sudo boukarou doctor                    # check LXD, the service, storage, nginx
-sudo boukarou reset-password <user>     # new temporary password for a user
-sudo boukarou users                     # list accounts
-sudo boukarou set-public-host <ip|host> # address shown in SSH commands
-sudo boukarou update                    # pull the latest version and restart
-sudo boukarou logs                      # follow the logs
-sudo boukarou uninstall                 # remove the panel (containers are kept)
-```
+In **Admin > Users > New user**, choose a username and either a password or a generated one; the user picks their own at first sign-in. Each limit is optional (empty means unlimited):
 
-The administrator can also reset a user's password or two-factor sign-in from **Admin → Users**.
+| Limit | Applies to |
+| --- | --- |
+| Containers | Number of containers |
+| vCPU, memory, disk | Total across all their containers |
+| Snapshots | Per container |
+| Monthly traffic | Per container, in and out |
+| Domains | Total across all their containers |
 
-![Admin overview](docs/admin-overview.png)
+Creating or resizing beyond a limit is refused with a clear message. The administrator has no limits. A user can be disabled (which signs them out), have their password or two-factor sign-in reset, or be deleted with their containers.
 
-## How it works
+### Containers and the console
 
-- **One process.** A [Bun](https://bun.sh) server holds the API, the web app and the terminal WebSocket. It runs as the `boukarou` systemd service.
-- **The interface** is Vue 3 with [shadcn-vue](https://www.shadcn-vue.com) and Tailwind CSS, built into `web/dist` and served by the same process.
-- **SQLite** (`bun:sqlite`) stores accounts, sessions, containers, metrics and activity in `/var/lib/boukarou/panel.db`. No external database is needed.
-- **LXD** runs the containers in a dedicated project (`boukarou`) on a dedicated bridge (`boukaroubr0`), apart from anything else on the host.
-  - Each container gets a fixed private IPv4 address.
-  - Its SSH port is forwarded with an LXD proxy device.
-- **The browser terminal** runs `lxc exec` in a pseudo-terminal on the host and streams it over a WebSocket.
-- **Metrics** are sampled every minute and kept for 7 days. Traffic is counted per calendar month.
-- **Custom domains** each get an nginx site (`boukarou-domain-*.conf`) and a Let's Encrypt certificate, issued with the webroot method.
+Users create containers from **New container**: a name, a system, vCPU, memory, disk and an optional SSH key. When the container is ready, the overview shows the SSH command and the root password, revealed once. The **Console** tab opens a root shell in the browser: the server runs `lxc exec` in a pseudo-terminal and streams it over a WebSocket, and only the owner (or the administrator) can open it.
 
-![Console](docs/console-dark.png)
+![Browser console](docs/console-dark.png)
 
-## Security notes
+### Snapshots
 
-- The panel has full control over LXD on the host. Only create accounts for people you trust with a Linux root shell.
-- Passwords are hashed with Argon2id. Sign-in is rate-limited, sessions are kept server-side and can be revoked, and two-factor sign-in is available.
-- Every request that changes something must carry a custom header, which blocks cross-site form attacks. The terminal only accepts connections from the panel's own page.
-- For use over the Internet, serve the panel over HTTPS (`BOUKAROU_DOMAIN`).
+The **Snapshots** tab takes a snapshot of the container, restores it (the container returns to that state) or deletes it. The administrator can cap the number of snapshots per container.
+
+![New container](docs/new-container.png)
+
+## Architecture
+
+- **One process.** A [Bun](https://bun.sh) server (`Bun.serve`, plain TypeScript in `server/`) holds the JSON API, the static web interface and the console WebSocket. It runs as the `boukarou` systemd service: `bun server/index.ts`.
+- **Database.** SQLite through `bun:sqlite` stores accounts, sessions, containers, metrics, traffic, domains and activity in `/var/lib/boukarou/panel.db`. No external database.
+- **LXD.** Every container lives in one dedicated project (`boukarou`) on one dedicated bridge (`boukaroubr0`), apart from anything else on the host. The panel drives LXD through the `lxc` command line, with argument lists, never a shell. Each container gets a fixed private IPv4 address, and its SSH port is forwarded with an LXD proxy device.
+- **Provisioning.** Up to two containers are built at a time; each gets OpenSSH, a generated root password and the user's SSH key.
+- **Console.** `lxc exec` in a Bun pseudo-terminal, streamed over a WebSocket.
+- **Metrics.** Sampled every minute and kept for 7 days. Traffic is counted per calendar month.
+- **Custom domains.** One nginx site per domain (`boukarou-domain-*.conf`) and a Let's Encrypt certificate (webroot).
+- **Accounts.** Argon2id password hashes, server-side sessions in an HttpOnly cookie, sign-in throttling, optional TOTP.
+
+### Tech stack
+
+| Part | Technology |
+| --- | --- |
+| Runtime | Bun |
+| Server | TypeScript, `Bun.serve`, `bun:sqlite`, Argon2id (`Bun.password`) |
+| Containers | LXD 5.21 (snap), btrfs storage pool |
+| Web interface | Vue 3, vue-router, shadcn-vue (reka-ui), Tailwind CSS v4, unovis charts, xterm.js, Vite |
+| Reverse proxy and certificates | nginx, certbot (optional) |
+| Service | systemd |
 
 ## Development
 
+Requirements: [Bun](https://bun.sh) (the version CI uses is in [`.bun-version`](.bun-version)). LXD is only needed to work on containers; run it on a disposable machine or VM.
+
 ```bash
 bun install && (cd web && bun install)
-bun run dev          # API on :1974; uses ./data and the local LXD
-bun run dev:web      # Vite dev server, proxies /api and the terminal
-bun run check        # type checks for the server and the interface
-bun run build        # build the interface into web/dist
-bun run i18n         # list untranslated French strings
+bun run dev          # API and console on :1974, data in ./data, uses the local LXD
+bun run dev:web      # Vite dev server; proxies /api and the console to :1974
+bun run check        # type checks: server, tests and web interface
+bun run build        # builds the web interface into web/dist
+bun run i18n         # fails if a string has no French translation
+bun test             # unit and API tests, no LXD needed
 ```
 
-Environment variables (all optional): `PORT`, `HOST`, `BOUKAROU_DATA_DIR`, `BOUKAROU_PROJECT`, `BOUKAROU_NETWORK`, `BOUKAROU_POOL`, `BOUKAROU_MANAGE_UFW=false`, `BOUKAROU_RESERVED_DOMAINS`.
+The Playwright smoke test needs a browser once: `bunx playwright install chromium`. Against a server without LXD, run only the tests that don't create containers: `bunx playwright test --grep-invert @lxd` (with the server's `PORT` and `BOUKAROU_DATA_DIR` in the environment).
+
+To run the server without touching the default project, bridge or firewall, give it scratch names and a scratch data directory (this is what the end-to-end tests do):
+
+```bash
+bun run build
+NODE_ENV=production PORT=19740 \
+BOUKAROU_PROJECT=boukarou-dev BOUKAROU_NETWORK=bkdevbr0 \
+BOUKAROU_MANAGE_UFW=false BOUKAROU_DATA_DIR=/tmp/boukarou-dev \
+bun server/index.ts
+```
+
+The first start creates the administrator and saves the password in `$BOUKAROU_DATA_DIR/initial-admin-password`. Run the CLI against the same data with the same environment, for example `BOUKAROU_DATA_DIR=/tmp/boukarou-dev bun server/cli.ts reset-admin-password`.
+
+French translations live in `web/src/lib/fr.ts` (interface) and `server/i18n.ts` (API errors). English is the key.
+
+## Testing and CI
+
+| What | Where | What it proves |
+| --- | --- | --- |
+| Unit and API tests | `tests/unit`, `bun test` | Password hashing and verification, sessions (expiry, revocation, disabled accounts), cookies, sign-in throttling, TOTP against the RFC 6238 vectors, input validation, per-user limits, LXD helpers, domain names, settings, metrics, image catalogue, the `boukarou` CLI, French translations of the interface and of every API error, and the HTTP API of a real server process without LXD: sign-in, CSRF header, users and limits, forced password change, two-factor sign-in, settings, static files and path traversal, and the console WebSocket through a stand-in `lxc` |
+| LXD end-to-end | `tests/e2e/lxd.test.ts`, `bun run test:e2e` | On a real LXD: admin bootstrap and wrong-password rejection, a user with limits, Ubuntu 24.04, Debian 12 and Alpine 3.24 containers, power actions, limits on create and resize, SSH with a key and with the generated password, the browser console, snapshots create/restore/delete, metrics and activity, custom domains reported unavailable without nginx, reinstall, delete, sign-out, user deletion and `reset-admin-password` |
+| Web interface smoke test | `tests/ui/smoke.spec.ts`, `bun run test:ui` (Playwright, Chromium) | The sign-in page, a wrong password, the admin console, and a user who sees their container on the dashboard and runs a command in the browser console |
+
+The end-to-end and Playwright tests create and delete real containers. They need the server's environment and run on GitHub-hosted runners; don't run them on a server you care about.
+
+GitHub Actions workflows:
+
+| Workflow | Runs on | Jobs |
+| --- | --- | --- |
+| [`ci.yml`](.github/workflows/ci.yml) | Pull requests and `main` | On Ubuntu 22.04 and 24.04: install, type checks (`tsc`, `vue-tsc`), `bun test`, web build, `bun run i18n`, `bash -n` and ShellCheck on the shell scripts. Also actionlint, gitleaks and a Conventional Commits check of the pull request title |
+| [`e2e.yml`](.github/workflows/e2e.yml) | Pull requests, `main` and on demand | On Ubuntu 22.04 and 24.04 with LXD 5.21: starts the server with a scratch project, bridge and data directory, runs the Playwright and LXD end-to-end tests, and checks the scratch project is empty afterwards. The installer job runs `deploy/install.sh` unattended, then checks the systemd service on port 1974, signs in with the printed password, runs `boukarou info`, `users`, `doctor`, `set-public-host`, `reset-admin-password` and `update`, runs the installer again and finishes with `boukarou uninstall --yes` |
+| [`auto-release.yml`](.github/workflows/auto-release.yml) | After CI passes on `main` | Bumps the version, tags and publishes a GitHub release when code changed |
+
+## Project structure
+
+```
+boukarou/
+├── server/                 Bun server (plain TypeScript)
+│   ├── index.ts            HTTP API, static files, console WebSocket, start-up
+│   ├── auth.ts             passwords, sessions, throttling, TOTP
+│   ├── instances.ts        containers: create, power, resize, snapshots, limits
+│   ├── lxd.ts              the lxc command line, project and bridge set-up
+│   ├── metrics.ts          sampling, traffic quotas, chart series
+│   ├── domains.ts          custom domains (nginx, certbot)
+│   ├── db.ts               SQLite schema and settings
+│   ├── images.ts           systems offered
+│   ├── i18n.ts             French API errors
+│   ├── bootstrap.ts        first administrator
+│   ├── cli.ts              boukarou command (server side)
+│   └── config.ts           environment
+├── web/                    Vue 3 interface (shadcn-vue, Tailwind CSS v4)
+│   └── src/
+│       ├── pages/          containers, container tabs, admin console, account
+│       ├── components/     app components and shadcn-vue ui/
+│       └── lib/            API client, i18n, French strings (fr.ts)
+├── deploy/
+│   ├── install.sh          installer
+│   ├── boukarou            the boukarou command (installed in /usr/local/bin)
+│   ├── boukarou.service    systemd unit
+│   └── uninstall.sh        removal
+├── scripts/i18n-check.ts   missing French strings
+├── tests/
+│   ├── unit/               bun test (no LXD)
+│   ├── e2e/                LXD end-to-end
+│   ├── ui/                 Playwright smoke test
+│   └── lib/                shared test client
+├── docs/                   logo and screenshots
+└── .github/workflows/      ci.yml, e2e.yml, auto-release.yml
+```
 
 ## Contributing
 
-Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and report security issues privately as described in [SECURITY.md](SECURITY.md).
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+
+1. Open an issue describing the bug or the change.
+2. Open a pull request that closes it (`Closes #N`), with a [Conventional Commits](https://www.conventionalcommits.org) title such as `fix(server): refuse empty names` or `feat(web): show traffic per day`. CI checks the title.
+3. Make sure `bun run check`, `bun test`, `bun run build` and `bun run i18n` pass, and keep English and French in step.
+
+## Security
+
+Please report vulnerabilities privately through [GitHub security advisories](https://github.com/toscani-tenekeu/boukarou/security/advisories/new), not in public issues. See [SECURITY.md](SECURITY.md).
+
+- The panel controls LXD on the host and runs as root. Only give accounts to people you would trust with a Linux root shell.
+- Passwords are hashed with Argon2id. Sign-in is rate-limited, sessions are kept on the server and can be revoked, and two-factor sign-in is available.
+- Requests that change something need a custom header, which blocks cross-site attacks. The console only accepts connections from the panel's own page.
+- Serve the panel over HTTPS (`BOUKAROU_DOMAIN`) when it is on the Internet.
 
 ## License
 
-[MIT](LICENSE) © 2026 KmerHosting LLC
+[MIT](LICENSE). Copyright (c) 2026 KmerHosting LLC.
