@@ -282,7 +282,15 @@ describe('Boukarou on LXD', () => {
     await sshWithKey(c.ubuntu.sshPort, 'echo after > /root/marker')
     const restored = await user.post(`/api/instances/${id}/snapshots/snap1/restore`)
     expect(restored.status, JSON.stringify(restored.data)).toBe(200)
-    expect(lxc('exec', 'e2e-ubuntu', '--', 'cat', '/root/marker').out.trim()).toBe('before')
+    // The file written after the snapshot is gone: the container is back in the snapshot's state.
+    let marker = lxc('exec', 'e2e-ubuntu', '--', 'cat', '/root/marker')
+    for (let i = 0; i < 10 && marker.code !== 0; i++) {
+      await Bun.sleep(2000)
+      marker = lxc('exec', 'e2e-ubuntu', '--', 'cat', '/root/marker')
+    }
+    const state = `exit ${marker.code}: ${marker.err}\n${lxc('list', 'e2e-ubuntu', '--format', 'csv', '-c', 'ns').out}`
+    expect(marker.out.trim(), state).toBe('before')
+    expect((await user.get(`/api/instances/${id}`)).data.instance.status).toBe('running')
 
     expect((await user.del(`/api/instances/${id}/snapshots/snap1`)).status).toBe(200)
     expect((await user.get(`/api/instances/${id}/snapshots`)).data.snapshots).toEqual([])
