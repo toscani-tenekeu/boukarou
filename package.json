@@ -1,6 +1,6 @@
 {
   "name": "boukarou",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "private": true,
   "type": "module",
   "description": "Free, self-hosted LXC container panel. Users, limits, SSH, web terminal, snapshots, metrics and domains on your own server.",
