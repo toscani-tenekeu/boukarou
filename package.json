@@ -11,11 +11,15 @@
     "dev:web": "cd web && bun run dev",
     "build": "cd web && bun install --frozen-lockfile && bun run build",
     "start": "NODE_ENV=production bun server/index.ts",
-    "typecheck": "tsc --noEmit -p server",
+    "typecheck": "tsc --noEmit -p server && tsc --noEmit -p tests",
     "check": "bun run typecheck && cd web && bunx vue-tsc --noEmit -p tsconfig.app.json",
-    "i18n": "bun scripts/i18n-check.ts"
+    "i18n": "bun scripts/i18n-check.ts",
+    "test": "bun test",
+    "test:e2e": "bun test --timeout 1800000 ./tests/e2e/lxd.test.ts",
+    "test:ui": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@types/bun": "latest",
     "typescript": "^5.9.3"
   }
