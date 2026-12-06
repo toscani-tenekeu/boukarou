@@ -33,7 +33,9 @@ dpkg --compare-versions "${VERSION_ID:-0}" ge 22.04 || die "Ubuntu 22.04 or newe
 if command -v systemd-detect-virt >/dev/null && systemd-detect-virt -cq; then
   die "This machine is itself a container. Install Boukarou on a VPS (KVM) or a dedicated server."
 fi
-[[ "$PORT" =~ ^[0-9]+$ ]] && (( PORT >= 1024 && PORT <= 65535 )) || die "BOUKAROU_PORT must be between 1024 and 65535."
+if ! [[ "$PORT" =~ ^[0-9]+$ ]] || (( PORT < 1024 || PORT > 65535 )); then
+  die "BOUKAROU_PORT must be between 1024 and 65535."
+fi
 
 say "Installing system packages"
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l

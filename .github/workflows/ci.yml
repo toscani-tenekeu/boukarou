@@ -1,16 +1,96 @@
 name: CI
+# Fast checks on every pull request and on main. The auto-release workflow waits for this one.
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    name: Check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-      - run: bun run build
-      - run: bash -n deploy/install.sh && bash -n deploy/boukarou && bash -n deploy/uninstall.sh
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: |
+          bun install --frozen-lockfile
+          cd web && bun install --frozen-lockfile
+
+      - name: Type-check server and tests (tsc)
+        run: bun run typecheck
+
+      - name: Type-check web (vue-tsc)
+        working-directory: web
+        run: bunx vue-tsc -b
+
+      - name: Unit and API tests (bun test)
+        run: bun test
+
+      - name: Web production build
+        run: bun run build
+
+      - name: French translations are complete (bun run i18n)
+        run: bun run i18n
+
+      - name: Shell scripts (bash -n and ShellCheck)
+        run: |
+          scripts=(deploy/*.sh deploy/boukarou)
+          for f in "${scripts[@]}"; do bash -n "$f"; done
+          shellcheck --version | head -2
+          shellcheck -x "${scripts[@]}"
+
+  lint:
+    name: Workflows and secrets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: actionlint
+        run: |
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12 "$RUNNER_TEMP"
+          "$RUNNER_TEMP/actionlint" -color
+
+      - name: gitleaks (working tree)
+        run: |
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar xz -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" dir . --redact --verbose
+
+  pr-title:
+    name: Conventional Commit PR title
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          re='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: [^ ].*$'
+          if [[ "$TITLE" =~ $re ]]; then
+            echo "OK: $TITLE"
+          else
+            echo "::error::The pull request title must follow Conventional Commits, for example 'fix(server): refuse empty names'. Got: $TITLE"
+            exit 1
+          fi

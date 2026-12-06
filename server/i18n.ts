@@ -56,6 +56,9 @@ const exact: Record<string, string> = {
   "Something went wrong on the server.": "Une erreur est survenue sur le serveur.",
   "The administrator has not set the server's public address yet.": "L’administrateur n’a pas encore indiqué l’adresse publique du serveur.",
   "nginx and certbot are not installed on the host.": "nginx et certbot ne sont pas installés sur le serveur.",
+  "Missing request header.": "En-tête de requête manquant.",
+  "Request too large.": "Requête trop volumineuse.",
+  "Invalid JSON.": "JSON invalide.",
 };
 
 const patterns: [RegExp, string][] = [

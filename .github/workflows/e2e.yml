@@ -1,0 +1,201 @@
+name: E2E
+# Real feature tests on GitHub-hosted runners with LXD 5.21: containers are created, used and deleted.
+# Never run these steps on a server you care about.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lxd:
+    name: LXD end-to-end (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    env:
+      # The development recipe: a scratch project, bridge and data directory, UFW left alone.
+      NODE_ENV: production
+      PORT: '19740'
+      HOST: 127.0.0.1
+      BOUKAROU_PROJECT: boukarou-e2e
+      BOUKAROU_NETWORK: bke2ebr0
+      BOUKAROU_MANAGE_UFW: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install LXD 5.21
+        run: |
+          if snap list lxd >/dev/null 2>&1; then
+            sudo snap refresh lxd --channel=5.21/stable
+          else
+            sudo snap install lxd --channel=5.21/stable
+          fi
+          sudo lxd waitready
+          # btrfs on a loop file, as the installer does: disk sizes are enforced.
+          sudo lxd init --auto --storage-backend=btrfs --storage-create-loop=12
+          sudo chmod 666 /var/snap/lxd/common/lxd/unix.socket
+          # Docker on the runner drops forwarded traffic; containers need it to install SSH.
+          sudo iptables -P FORWARD ACCEPT
+          lxc version
+          lxc storage list
+          sudo apt-get install -y -q sshpass
+
+      - name: Install dependencies and build the web interface
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Start the server (scratch project, bridge and data directory)
+        run: |
+          data="$RUNNER_TEMP/boukarou-data"
+          echo "BOUKAROU_DATA_DIR=$data" >> "$GITHUB_ENV"
+          BOUKAROU_DATA_DIR="$data" nohup bun server/index.ts > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -fsS "http://127.0.0.1:$PORT/api/health" && break
+            sleep 1
+          done
+          echo
+          curl -fsS "http://127.0.0.1:$PORT/api/health"
+          cat "$RUNNER_TEMP/server.log"
+
+      - name: Web interface smoke test (Playwright)
+        run: |
+          bunx playwright install --with-deps chromium
+          bun run test:ui
+
+      - name: API end-to-end test (containers, console, snapshots, limits, CLI)
+        if: ${{ !cancelled() }}
+        run: bun run test:e2e
+
+      - name: Nothing is left in the scratch project
+        if: ${{ !cancelled() }}
+        run: |
+          lxc list --project "$BOUKAROU_PROJECT"
+          test -z "$(lxc list --project "$BOUKAROU_PROJECT" --format csv -c n)"
+
+      - name: Diagnostics
+        if: ${{ failure() }}
+        run: |
+          echo "::group::server log"; cat "$RUNNER_TEMP/server.log" || true; echo "::endgroup::"
+          echo "::group::lxc list"; lxc list --all-projects || true; echo "::endgroup::"
+          echo "::group::lxd log"; sudo snap logs lxd -n 100 || true; echo "::endgroup::"
+
+      - name: Upload the Playwright report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-${{ matrix.os }}
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+
+  installer:
+    name: Installer (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      PANEL: http://127.0.0.1:1974
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Let the installer clone this checkout
+        run: |
+          # The installer clones BOUKAROU_REPO at BOUKAROU_BRANCH; point it at the code under test.
+          git checkout -B ci-install
+          sudo git config --system --add safe.directory '*'
+
+      - name: Run deploy/install.sh unattended
+        run: |
+          sudo env BOUKAROU_REPO="file://$GITHUB_WORKSPACE" BOUKAROU_BRANCH=ci-install BOUKAROU_POOL_SIZE=12GB \
+            bash deploy/install.sh 2>&1 | tee "$RUNNER_TEMP/install.log"
+
+      - name: The systemd service answers on port 1974
+        run: |
+          systemctl is-active boukarou
+          systemctl is-enabled boukarou
+          sudo ss -ltnp 'sport = :1974' | grep -q bun
+          curl -fsS "$PANEL/api/health"
+          curl -fsS "$PANEL/" | grep -q '<div id="app">'
+          sudo grep -q '^BOUKAROU_DATA_DIR=/var/lib/boukarou$' /etc/boukarou/boukarou.env
+
+      - name: Sign in with the password the installer printed
+        run: |
+          pass=$(sed -n 's/^  Password:  //p' "$RUNNER_TEMP/install.log")
+          test "${#pass}" -eq 20
+          # The installer shows it once and removes the file.
+          sudo test ! -e /var/lib/boukarou/initial-admin-password
+          login() { curl -s -o /dev/null -w '%{http_code}' -H 'x-boukarou: 1' -H 'content-type: application/json' \
+            -d "{\"username\":\"admin\",\"password\":\"$1\"}" "$PANEL/api/auth/login"; }
+          test "$(login "$pass")" = 200
+          test "$(login "wrong-$pass")" = 401
+          echo "ADMIN_PASSWORD=$pass" >> "$GITHUB_ENV"
+
+      - name: boukarou CLI (info, users, doctor, set-public-host, reset-admin-password)
+        run: |
+          # Root only.
+          if boukarou info 2>/dev/null; then echo "boukarou ran without root"; exit 1; fi
+          sudo boukarou info
+          sudo boukarou users | grep -Eq '^admin +admin'
+          sudo boukarou doctor | tee "$RUNNER_TEMP/doctor.txt"
+          if grep -q '✗' "$RUNNER_TEMP/doctor.txt"; then echo "doctor reported a problem"; exit 1; fi
+          sudo boukarou set-public-host 203.0.113.5
+          sudo boukarou info | grep -q 'public address : 203.0.113.5'
+
+          out=$(sudo boukarou reset-admin-password)
+          new=$(sed -n 's/^  password: //p' <<< "$out")
+          test "${#new}" -eq 20
+          login() { curl -s -o /dev/null -w '%{http_code}' -H 'x-boukarou: 1' -H 'content-type: application/json' \
+            -d "{\"username\":\"admin\",\"password\":\"$1\"}" "$PANEL/api/auth/login"; }
+          test "$(login "$new")" = 200
+          test "$(login "$ADMIN_PASSWORD")" = 401
+
+      - name: boukarou update
+        run: |
+          sudo boukarou update
+          curl -fsS "$PANEL/api/health"
+
+      - name: The installer can run again
+        run: |
+          sudo env BOUKAROU_REPO="file://$GITHUB_WORKSPACE" BOUKAROU_BRANCH=ci-install \
+            bash deploy/install.sh 2>&1 | tee "$RUNNER_TEMP/install2.log"
+          grep -q 'Password:  (unchanged' "$RUNNER_TEMP/install2.log"
+          curl -fsS "$PANEL/api/health"
+
+      - name: boukarou uninstall --yes removes the panel and keeps LXD
+        run: |
+          sudo boukarou uninstall --yes
+          if systemctl is-active --quiet boukarou; then echo "still running"; exit 1; fi
+          test ! -e /usr/local/bin/boukarou
+          test ! -e /etc/systemd/system/boukarou.service
+          test ! -d /opt/boukarou
+          sudo test ! -d /var/lib/boukarou
+          sudo lxc project show boukarou >/dev/null
+
+      - name: Diagnostics
+        if: ${{ failure() }}
+        run: |
+          sudo journalctl -u boukarou -n 200 --no-pager || true
+          sudo lxc list --all-projects || true

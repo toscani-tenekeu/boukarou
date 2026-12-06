@@ -6,7 +6,10 @@ ENV_FILE=/etc/boukarou/boukarou.env
 BUN=/usr/local/bin/bun
 [[ "${EUID:-$(id -u)}" -eq 0 ]] || { echo "Run as root: sudo boukarou $*" >&2; exit 1; }
 [[ -f "$ENV_FILE" ]] || { echo "Boukarou is not installed (missing $ENV_FILE)." >&2; exit 1; }
-set -a; . "$ENV_FILE"; set +a
+set -a
+# shellcheck source=/dev/null
+. "$ENV_FILE"
+set +a
 export PATH="/snap/bin:$PATH"
 
 wait_health() { for _ in $(seq 1 "${1:-20}"); do curl -fsS --max-time 2 "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
@@ -16,13 +19,16 @@ case "${1:-help}" in
     ok() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
     bad() { printf '  \033[31m✗\033[0m %s\n' "$1"; }
     echo "Boukarou doctor"
-    systemctl is-active --quiet boukarou && ok "service running" || bad "service not running (journalctl -u boukarou -n 50)"
-    wait_health 5 && ok "panel answers on port ${PORT}" || bad "panel does not answer on port ${PORT}"
+    check() { if "${@:3}" >/dev/null 2>&1; then ok "$1"; else bad "$2"; fi; }
+    lxd_version() { lxc version 2>/dev/null | awk '/Server/{print $3}'; }
+    check "service running" "service not running (journalctl -u boukarou -n 50)" systemctl is-active --quiet boukarou
+    check "panel answers on port ${PORT}" "panel does not answer on port ${PORT}" wait_health 5
     ok "bun $("$BUN" --version)"
-    command -v lxc >/dev/null && lxc query /1.0 >/dev/null 2>&1 && ok "LXD reachable ($(lxc version 2>/dev/null | awk '/Server/{print $3}'))" || bad "LXD not reachable"
-    lxc project show "${BOUKAROU_PROJECT:-boukarou}" >/dev/null 2>&1 && ok "LXD project ${BOUKAROU_PROJECT:-boukarou}" || bad "LXD project ${BOUKAROU_PROJECT:-boukarou} missing (restart the service)"
-    driver=$(lxc storage show "${BOUKAROU_POOL:-default}" 2>/dev/null | awk '/^driver:/{print $2}')
-    [[ -n "$driver" ]] && ok "storage pool ${BOUKAROU_POOL:-default} (${driver})" || bad "storage pool ${BOUKAROU_POOL:-default} missing"
+    if command -v lxc >/dev/null && lxc query /1.0 >/dev/null 2>&1; then ok "LXD reachable ($(lxd_version))"; else bad "LXD not reachable"; fi
+    check "LXD project ${BOUKAROU_PROJECT:-boukarou}" "LXD project ${BOUKAROU_PROJECT:-boukarou} missing (restart the service)" \
+      lxc project show "${BOUKAROU_PROJECT:-boukarou}"
+    driver=$(lxc storage show "${BOUKAROU_POOL:-default}" 2>/dev/null | awk '/^driver:/{print $2}' || true)
+    if [[ -n "$driver" ]]; then ok "storage pool ${BOUKAROU_POOL:-default} (${driver})"; else bad "storage pool ${BOUKAROU_POOL:-default} missing"; fi
     [[ "$driver" == "dir" ]] && echo "    note: the dir driver does not enforce disk sizes"
     command -v nginx >/dev/null && ok "nginx installed (custom domains)" || echo "  - nginx not installed: custom domains are disabled"
     command -v certbot >/dev/null && ok "certbot installed" || echo "  - certbot not installed: custom domains are disabled"
@@ -40,6 +46,6 @@ case "${1:-help}" in
     ;;
   logs) exec journalctl -u boukarou -f ;;
   restart) systemctl restart boukarou && wait_health 20 && echo "Restarted." ;;
-  uninstall) exec bash "$APP/deploy/uninstall.sh" ;;
+  uninstall) exec bash "$APP/deploy/uninstall.sh" "${@:2}" ;;
   *) cd "$APP" && exec "$BUN" server/cli.ts "$@" ;;
 esac
