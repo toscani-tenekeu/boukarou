@@ -25,7 +25,8 @@ const sh = (cmd: string[], extraEnv: Record<string, string> = {}) => {
   const p = Bun.spawnSync(cmd, { stdout: 'pipe', stderr: 'pipe', stdin: 'ignore', env: { ...process.env, ...extraEnv } })
   return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() }
 }
-const lxc = (...args: string[]) => sh(['lxc', ...args, '--project', project])
+// --project goes before any `--`, so it is never passed to a command run with `lxc exec`.
+const lxc = (command: string, ...args: string[]) => sh(['lxc', command, '--project', project, ...args])
 
 // ---- helpers -----------------------------------------------------------------
 
@@ -338,7 +339,8 @@ describe('Boukarou on LXD', () => {
     const r = await admin.post(`/api/instances/${c.alpine.id}/reinstall`, { confirm: 'e2e-alpine', imageId: 'alpine-3.24' })
     expect(r.status).toBe(200)
     await waitForStatus(admin, c.alpine.id, 'running', 10 * MINUTE)
-    expect(lxc('exec', 'e2e-alpine', '--', 'ls', '/root/old-file').code).not.toBe(0)
+    expect(lxc('exec', 'e2e-alpine', '--', 'ls', '/root').code).toBe(0)
+    expect(lxc('exec', 'e2e-alpine', '--', 'ls', '/root/old-file').err).toContain('No such file')
   }, 12 * MINUTE)
 
   test('containers are deleted, with their SSH ports', async () => {
