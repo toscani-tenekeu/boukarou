@@ -1,5 +1,5 @@
 // French translations. Keys are the English strings passed to t().
-// Run `npm run i18n` to list strings that are still missing.
+// Run `bun run i18n` to list strings that are still missing.
 export const fr: Record<string, string> = {
   // status
   Running: "En marche",
