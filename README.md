@@ -336,4 +336,6 @@ Please report vulnerabilities privately through [GitHub security advisories](htt
 
 ## License
 
-[MIT](LICENSE). Copyright (c) 2026 KmerHosting LLC.
+Boukarou is free software under the [MIT License](LICENSE).
+
+Copyright (c) 2026 KmerHosting LLC.
