@@ -1,4 +1,0 @@
-[test]
-# `bun test` runs the unit tests only. The LXD end-to-end tests run on CI runners:
-# bun run test:e2e (see .github/workflows/e2e.yml).
-root = "./tests/unit"

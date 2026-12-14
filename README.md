@@ -7,10 +7,11 @@
 <p align="center">
   <a href="https://github.com/toscani-tenekeu/boukarou/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/toscani-tenekeu/boukarou/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/toscani-tenekeu/boukarou/actions/workflows/e2e.yml"><img alt="E2E" src="https://github.com/toscani-tenekeu/boukarou/actions/workflows/e2e.yml/badge.svg?branch=main"></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square"></a>
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat-square"></a>
   <img alt="Ubuntu 22.04 | 24.04 | 26.04" src="https://img.shields.io/badge/ubuntu-22.04%20%7C%2024.04%20%7C%2026.04-E95420?style=flat-square&logo=ubuntu&logoColor=white">
   <img alt="LXD 5.21" src="https://img.shields.io/badge/LXD-5.21-333333?style=flat-square">
-  <a href="https://bun.sh"><img alt="Bun" src="https://img.shields.io/badge/built%20with-bun-000000?style=flat-square&logo=bun&logoColor=white"></a>
+  <img alt="Rust" src="https://img.shields.io/badge/server-Rust-000000?style=flat-square&logo=rust&logoColor=white">
+  <img alt="SolidJS" src="https://img.shields.io/badge/web-SolidJS-2C4F7C?style=flat-square&logo=solid&logoColor=white">
 </p>
 
 ## Overview
@@ -35,6 +36,7 @@ It is the open-source edition of [KmerHosting LXC VPS Hosting](https://lxc.kmerh
 - [Architecture](#architecture)
 - [Development](#development)
 - [Testing and CI](#testing-and-ci)
+- [Versions and releases](#versions-and-releases)
 - [Project structure](#project-structure)
 - [Contributing](#contributing)
 - [Security](#security)
@@ -92,10 +94,10 @@ curl -fsSL https://raw.githubusercontent.com/toscani-tenekeu/boukarou/main/deplo
 [`deploy/install.sh`](deploy/install.sh) runs without questions and is safe to run again. It:
 
 1. checks the system (Ubuntu 22.04 or newer, systemd, not a container);
-2. installs `ca-certificates`, `curl`, `git`, `snapd` and `btrfs-progs`, and the latest Bun in `/opt/bun` (linked as `/usr/local/bin/bun`);
+2. installs `ca-certificates`, `curl`, `tar`, `snapd` and `btrfs-progs`;
 3. installs nginx and certbot for custom domains, unless `BOUKAROU_NO_DOMAINS` is set or port 80 is already taken;
 4. installs LXD 5.21 from the snap store unless LXD is already installed (an existing LXD snap is kept as it is) and, when LXD has no storage pool yet, creates a btrfs pool so disk sizes are enforced;
-5. clones the code to `/opt/boukarou` and builds the web interface;
+5. downloads the latest release for the server's architecture (x86_64 or aarch64), checks its SHA-256 and unpacks it to `/opt/boukarou`: one `boukarou-server` binary and the built web interface, so nothing is compiled on your server;
 6. writes `/etc/boukarou/boukarou.env`, installs the `boukarou` systemd service and the `boukarou` command, and starts the panel on port **1974**;
 7. sets the public address shown in SSH commands, and opens the firewall ports when UFW is active;
 8. prints the administrator's username (`admin`) and generated password **once**.
@@ -116,7 +118,9 @@ The installer options are listed under [Configuration](#installer-options).
 sudo boukarou update
 ```
 
-This fetches the latest code of the installed branch (`BOUKAROU_BRANCH`, `main` by default), upgrades Bun, rebuilds the interface and restarts the service. Containers keep running.
+This downloads the latest release, replaces `/opt/boukarou` and restarts the service. If the new version does not start, it goes back to the previous one. `sudo boukarou update 4.0.0` installs a given version. Containers keep running, and the database is used as it is.
+
+**From Boukarou 3.x** (the Bun version), run the installer once more instead: `curl -fsSL https://raw.githubusercontent.com/toscani-tenekeu/boukarou/main/deploy/install.sh | sudo bash`. It replaces the old checkout in `/opt/boukarou` with the Rust release and keeps `/var/lib/boukarou`: accounts, passwords, sessions and containers carry over. The 3.x `boukarou update` command can't install 4.0, because it builds with Bun.
 
 ## Configuration
 
@@ -131,8 +135,9 @@ Set these in the environment of `install.sh`.
 | `BOUKAROU_EMAIL` | none | Let's Encrypt contact for the panel's certificate |
 | `BOUKAROU_NO_DOMAINS` | none | Skip nginx and certbot; custom domains stay off |
 | `BOUKAROU_POOL_SIZE` | 60% of free disk | Size of the btrfs pool, for example `200GB`; only used when LXD is set up for the first time |
-| `BOUKAROU_BRANCH` | `main` | Branch to install and to follow with `boukarou update` |
-| `BOUKAROU_REPO` | this repository | Git URL to clone from |
+| `BOUKAROU_VERSION` | latest release | Version to install, for example `4.0.0` |
+| `BOUKAROU_TARBALL` | none | Install a local build made with `scripts/package.sh` instead of downloading one |
+| `BOUKAROU_REPO` | `toscani-tenekeu/boukarou` | GitHub repository to download releases from |
 
 ### Server environment
 
@@ -153,7 +158,7 @@ The service reads `/etc/boukarou/boukarou.env`. All variables are optional.
 | `BOUKAROU_RESERVED_DOMAINS` | none | Comma-separated names that can never be attached to a container (the panel's own domain is added by the installer) |
 | `BOUKAROU_NGINX_SITES_AVAILABLE` | `/etc/nginx/sites-available` | Where custom-domain sites are written |
 | `BOUKAROU_NGINX_SITES_ENABLED` | `/etc/nginx/sites-enabled` | Where they are enabled |
-| `BOUKAROU_WEB_DIST` | `web/dist` | Built web interface |
+| `BOUKAROU_WEB_DIST` | `web/dist` (`/opt/boukarou/web/dist` when installed) | Built web interface |
 
 Panel settings (public address, SSH port range, Let's Encrypt email, default limits for new users, available systems) are changed in **Admin > Settings** and stored in the database.
 
@@ -163,7 +168,7 @@ Run on the server, as root.
 
 | Command | What it does |
 | --- | --- |
-| `boukarou doctor` | Checks the service, the HTTP port, Bun, LXD, the project, the storage pool, nginx and certbot |
+| `boukarou doctor` | Checks the service, the HTTP port, the installed version, LXD, the project, the storage pool, nginx and certbot |
 | `boukarou reset-admin-password` | Sets a new random administrator password, turns two-factor sign-in off and signs out every session |
 | `boukarou reset-admin-password --prompt` | Same, with a password you type |
 | `boukarou reset-password <username>` | New temporary password for a user, who must change it at next sign-in |
@@ -171,7 +176,7 @@ Run on the server, as root.
 | `boukarou set-public-host <ip or host>` | Address shown in SSH commands and used for custom domains |
 | `boukarou info` | Data directory, database, LXD project, network, pool, listen address and public address |
 | `boukarou init` | Creates the administrator if none exists and shows the initial password |
-| `boukarou update` | Updates to the latest version and restarts |
+| `boukarou update [X.Y.Z]` | Updates to the latest release (or that version) and restarts; goes back if it does not start |
 | `boukarou restart` | Restarts the service |
 | `boukarou logs` | Follows the service logs |
 | `boukarou uninstall [--yes]` | Removes the panel, its database and settings. Containers, snapshots and the LXD project are kept. Without `--yes` it asks you to type `REMOVE` |
@@ -212,63 +217,62 @@ The **Snapshots** tab takes a snapshot of the container, restores it (the contai
 
 ## Architecture
 
-- **One process.** A [Bun](https://bun.sh) server (`Bun.serve`, plain TypeScript in `server/`) holds the JSON API, the static web interface and the console WebSocket. It runs as the `boukarou` systemd service: `bun server/index.ts`.
-- **Database.** SQLite through `bun:sqlite` stores accounts, sessions, containers, metrics, traffic, domains and activity in `/var/lib/boukarou/panel.db`. No external database.
+- **One process.** A Rust server (`boukarou-server`, [axum](https://github.com/tokio-rs/axum) on tokio, in `server/`) holds the JSON API, the static web interface and the console WebSocket. It runs as the `boukarou` systemd service: `/opt/boukarou/bin/boukarou-server serve`. The same binary is the server-side `boukarou` CLI.
+- **Database.** SQLite (bundled through `rusqlite`) stores accounts, sessions, containers, metrics, traffic, domains and activity in `/var/lib/boukarou/panel.db`. No external database. The schema is the one Boukarou 3.x used, so existing databases open as they are.
 - **LXD.** Every container lives in one dedicated project (`boukarou`) on one dedicated bridge (`boukaroubr0`), apart from anything else on the host. The panel drives LXD through the `lxc` command line, with argument lists, never a shell. Each container gets a fixed private IPv4 address, and its SSH port is forwarded with an LXD proxy device.
 - **Provisioning.** Up to two containers are built at a time; each gets OpenSSH, a generated root password and the user's SSH key.
-- **Console.** `lxc exec` in a Bun pseudo-terminal, streamed over a WebSocket.
+- **Console.** `lxc exec` in a pseudo-terminal, streamed over a WebSocket.
 - **Metrics.** Sampled every minute and kept for 7 days. Traffic is counted per calendar month.
 - **Custom domains.** One nginx site per domain (`boukarou-domain-*.conf`) and a Let's Encrypt certificate (webroot).
 - **Accounts.** Argon2id password hashes, server-side sessions in an HttpOnly cookie, sign-in throttling, optional TOTP.
+- **Web interface.** A SolidJS single-page app, built with Vite and served by the Rust server.
 
 ### Tech stack
 
 | Part | Technology |
 | --- | --- |
-| Runtime | Bun |
-| Server | TypeScript, `Bun.serve`, `bun:sqlite`, Argon2id (`Bun.password`) |
+| Server | Rust: axum, tokio, rusqlite (SQLite), argon2, pty-process |
 | Containers | LXD 5.21 (snap), btrfs storage pool |
-| Web interface | Vue 3, vue-router, shadcn-vue (reka-ui), Tailwind CSS v4, unovis charts, xterm.js, Vite |
+| Web interface | SolidJS, TypeScript, @solidjs/router, Kobalte, Tailwind CSS v4, unovis charts, xterm.js, Vite |
 | Reverse proxy and certificates | nginx, certbot (optional) |
 | Service | systemd |
 
 ## Development
 
-Requirements: [Bun](https://bun.sh) (the version CI uses is in [`.bun-version`](.bun-version)). LXD is only needed to work on containers; run it on a disposable machine or VM.
+Requirements: [Rust](https://rustup.rs) (stable) for the server and [Bun](https://bun.sh) to install and build the web interface. LXD is only needed to work on containers; run it on a disposable machine or VM.
 
 ```bash
-bun install && (cd web && bun install)
-bun run dev          # API and console on :1974, data in ./data, uses the local LXD
-bun run dev:web      # Vite dev server; proxies /api and the console to :1974
-bun run check        # type checks: server, tests and web interface
-bun run build        # builds the web interface into web/dist
-bun run i18n         # fails if a string has no French translation
-bun test             # unit and API tests, no LXD needed
+cd server && cargo run                    # API and console on :1974, data in ./data, uses the local LXD
+cd web && bun install && bun run dev      # Vite dev server; proxies /api and the console to :1974
+cd server && cargo clippy --all-targets -- -D warnings && cargo test   # lint, unit, CLI and API tests (no LXD)
+cd web && bun run typecheck && bun run build && bun run i18n           # types, build into web/dist, French strings
+scripts/package.sh                        # the release tarball, as CI builds it
 ```
 
-The Playwright smoke test needs a browser once: `bunx playwright install chromium`. Against a server without LXD, run only the tests that don't create containers: `bunx playwright test --grep-invert @lxd` (with the server's `PORT` and `BOUKAROU_DATA_DIR` in the environment).
+The Playwright smoke test lives in `web/e2e` and needs a browser once: `cd web && bunx playwright install chromium`. Against a server without LXD, run only the tests that don't create containers: `bun run test:ui --grep-invert @lxd` (with the server's `PORT` and `BOUKAROU_DATA_DIR` in the environment).
 
 To run the server without touching the default project, bridge or firewall, give it scratch names and a scratch data directory (this is what the end-to-end tests do):
 
 ```bash
-bun run build
-NODE_ENV=production PORT=19740 \
+(cd web && bun run build) && (cd server && cargo build --release)
+NODE_ENV=production PORT=19740 BOUKAROU_WEB_DIST=web/dist \
 BOUKAROU_PROJECT=boukarou-dev BOUKAROU_NETWORK=bkdevbr0 \
 BOUKAROU_MANAGE_UFW=false BOUKAROU_DATA_DIR=/tmp/boukarou-dev \
-bun server/index.ts
+server/target/release/boukarou-server
 ```
 
-The first start creates the administrator and saves the password in `$BOUKAROU_DATA_DIR/initial-admin-password`. Run the CLI against the same data with the same environment, for example `BOUKAROU_DATA_DIR=/tmp/boukarou-dev bun server/cli.ts reset-admin-password`.
+The first start creates the administrator and saves the password in `$BOUKAROU_DATA_DIR/initial-admin-password`. Run the CLI against the same data with the same environment, for example `BOUKAROU_DATA_DIR=/tmp/boukarou-dev server/target/release/boukarou-server reset-admin-password`.
 
-French translations live in `web/src/lib/fr.ts` (interface) and `server/i18n.ts` (API errors). English is the key.
+French translations live in `web/src/lib/fr.ts` (interface) and `server/src/i18n.rs` (API errors). English is the key.
 
 ## Testing and CI
 
 | What | Where | What it proves |
 | --- | --- | --- |
-| Unit and API tests | `tests/unit`, `bun test` | Password hashing and verification, sessions (expiry, revocation, disabled accounts), cookies, sign-in throttling, TOTP against the RFC 6238 vectors, input validation, per-user limits, LXD helpers, domain names, settings, metrics, image catalogue, the `boukarou` CLI, French translations of the interface and of every API error, and the HTTP API of a real server process without LXD: sign-in, CSRF header, users and limits, forced password change, two-factor sign-in, settings, static files and path traversal, and the console WebSocket through a stand-in `lxc` |
-| LXD end-to-end | `tests/e2e/lxd.test.ts`, `bun run test:e2e` | On a real LXD: admin bootstrap and wrong-password rejection, a user with limits, Ubuntu 24.04, Debian 12 and Alpine 3.24 containers, power actions, limits on create and resize, SSH with a key and with the generated password, the browser console, snapshots create/restore/delete, metrics and activity, custom domains reported unavailable without nginx, reinstall, delete, sign-out, user deletion and `reset-admin-password` |
-| Web interface smoke test | `tests/ui/smoke.spec.ts`, `bun run test:ui` (Playwright, Chromium) | The sign-in page, a wrong password, the admin console, and a user who sees their container on the dashboard and runs a command in the browser console |
+| Unit, CLI and API tests | `server/src` (`#[cfg(test)]`), `server/tests`, `cargo test` | Password hashing and verification (including hashes made by Boukarou 3.x), sessions (expiry, revocation, disabled accounts), cookies, sign-in throttling, TOTP against the RFC 6238 vectors, input validation, per-user limits, LXD helpers, domain names, settings, metrics, image catalogue, the `boukarou` CLI, a French translation for every API error, and the HTTP API of a real server process without LXD: sign-in, CSRF header, users and limits, forced password change, two-factor sign-in, settings, static files and path traversal, and the console WebSocket through a stand-in `lxc` |
+| LXD end-to-end | `server/tests/e2e_lxd.rs`, `cargo test --release --test e2e_lxd -- --ignored` | On a real LXD: admin bootstrap and wrong-password rejection, a user with limits, Ubuntu 24.04, Debian 12 and Alpine 3.24 containers, power actions, limits on create and resize, SSH with a key and with the generated password, the browser console, snapshots create/restore/delete, metrics and activity, custom domains reported unavailable without nginx, reinstall, delete, sign-out, user deletion and `reset-admin-password` |
+| Web interface | `cd web && bun run typecheck && bun run build && bun run i18n` | Types, the production build, and a French translation for every interface string |
+| Web interface smoke test | `web/e2e/smoke.spec.ts`, `bun run test:ui` (Playwright, Chromium) | The sign-in page, a wrong password, the admin console, and a user who sees their container on the dashboard and runs a command in the browser console |
 
 The end-to-end and Playwright tests create and delete real containers. They need the server's environment and run on GitHub-hosted runners; don't run them on a server you care about.
 
@@ -276,45 +280,56 @@ GitHub Actions workflows:
 
 | Workflow | Runs on | Jobs |
 | --- | --- | --- |
-| [`ci.yml`](.github/workflows/ci.yml) | Pull requests and `main` | On Ubuntu 22.04 and 24.04: install, type checks (`tsc`, `vue-tsc`), `bun test`, web build, `bun run i18n`, `bash -n` and ShellCheck on the shell scripts. Also actionlint, gitleaks and a Conventional Commits check of the pull request title |
-| [`e2e.yml`](.github/workflows/e2e.yml) | Pull requests, `main` and on demand | On Ubuntu 22.04 and 24.04 with LXD 5.21: starts the server with a scratch project, bridge and data directory, runs the Playwright and LXD end-to-end tests, and checks the scratch project is empty afterwards. The installer job runs `deploy/install.sh` unattended, then checks the systemd service on port 1974, signs in with the printed password, runs `boukarou info`, `users`, `doctor`, `set-public-host`, `reset-admin-password` and `update`, runs the installer again and finishes with `boukarou uninstall --yes` |
-| [`auto-release.yml`](.github/workflows/auto-release.yml) | After CI passes on `main` | Bumps the version, tags and publishes a GitHub release when code changed |
+| [`ci.yml`](.github/workflows/ci.yml) | Pull requests and `main` | The version check (a changed version goes up, matches everywhere and has its CHANGELOG section). On Ubuntu 22.04 and 24.04: `cargo fmt --check`, clippy with warnings as errors and `cargo test`. The web interface: type check, build and French strings. `bash -n` and ShellCheck on the shell scripts. Also actionlint, gitleaks and a Conventional Commits check of the pull request title |
+| [`e2e.yml`](.github/workflows/e2e.yml) | Pull requests, `main` and on demand | On Ubuntu 22.04 and 24.04 with LXD 5.21: builds the release tarball, starts the server with a scratch project, bridge and data directory, runs the Playwright and LXD end-to-end tests, and checks the scratch project is empty afterwards. The installer job runs `deploy/install.sh` unattended with that tarball, then checks the systemd service on port 1974, signs in with the printed password, runs `boukarou info`, `users`, `doctor`, `set-public-host`, `reset-admin-password` and `update`, runs the installer again and finishes with `boukarou uninstall --yes` |
+| [`release.yml`](.github/workflows/release.yml) | A new version reaching `main` | Builds the x86_64 and aarch64 tarballs, tags `vX.Y.Z` and publishes the release "Boukarou X.Y.Z" with them and that version's CHANGELOG section, marked Latest |
+
+## Versions and releases
+
+Boukarou uses [semantic versioning](https://semver.org), sized to what a change does for people who run it: a patch for fixes and small tweaks (4.0.1), a minor version for new features (4.1.0), a major version for breaking changes (5.0.0). A pull request that should ship runs `./scripts/bump.sh patch|minor|major` and fills in the `CHANGELOG.md` section it adds. When the new version reaches `main`, the release is built and published on its own. See [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases).
 
 ## Project structure
 
 ```
 boukarou/
-├── server/                 Bun server (plain TypeScript)
-│   ├── index.ts            HTTP API, static files, console WebSocket, start-up
-│   ├── auth.ts             passwords, sessions, throttling, TOTP
-│   ├── instances.ts        containers: create, power, resize, snapshots, limits
-│   ├── lxd.ts              the lxc command line, project and bridge set-up
-│   ├── metrics.ts          sampling, traffic quotas, chart series
-│   ├── domains.ts          custom domains (nginx, certbot)
-│   ├── db.ts               SQLite schema and settings
-│   ├── images.ts           systems offered
-│   ├── i18n.ts             French API errors
-│   ├── bootstrap.ts        first administrator
-│   ├── cli.ts              boukarou command (server side)
-│   └── config.ts           environment
-├── web/                    Vue 3 interface (shadcn-vue, Tailwind CSS v4)
-│   └── src/
-│       ├── pages/          containers, container tabs, admin console, account
-│       ├── components/     app components and shadcn-vue ui/
-│       └── lib/            API client, i18n, French strings (fr.ts)
+├── server/                 Rust server and CLI (crate boukarou-server)
+│   ├── src/
+│   │   ├── main.rs         serve, or run a CLI command
+│   │   ├── server.rs       start-up: administrator, LXD, background jobs, HTTP
+│   │   ├── http.rs         request dispatch, guards, static files, security headers
+│   │   ├── routes.rs       the JSON API
+│   │   ├── auth.rs         passwords, sessions, throttling, TOTP
+│   │   ├── instances.rs    containers: create, power, resize, snapshots, limits
+│   │   ├── lxd.rs          the lxc command line, project and bridge set-up
+│   │   ├── terminal.rs     the browser console (pseudo-terminal over a WebSocket)
+│   │   ├── metrics.rs      sampling, traffic quotas, chart series
+│   │   ├── domains.rs      custom domains (nginx, certbot)
+│   │   ├── db.rs           SQLite schema and settings
+│   │   ├── images.rs       systems offered
+│   │   ├── i18n.rs         French API errors
+│   │   ├── bootstrap.rs    first administrator
+│   │   ├── cli.rs          boukarou command (server side)
+│   │   └── config.rs       environment
+│   └── tests/              CLI, HTTP API and LXD end-to-end tests
+├── web/                    SolidJS interface (Kobalte, Tailwind CSS v4)
+│   ├── src/
+│   │   ├── pages/          containers, container tabs, admin console, account
+│   │   ├── components/     app components and ui/ primitives
+│   │   └── lib/            API client, i18n, French strings (fr.ts)
+│   ├── e2e/                Playwright smoke test
+│   └── scripts/            i18n-check.ts (missing French strings)
 ├── deploy/
 │   ├── install.sh          installer
 │   ├── boukarou            the boukarou command (installed in /usr/local/bin)
 │   ├── boukarou.service    systemd unit
 │   └── uninstall.sh        removal
-├── scripts/i18n-check.ts   missing French strings
-├── tests/
-│   ├── unit/               bun test (no LXD)
-│   ├── e2e/                LXD end-to-end
-│   ├── ui/                 Playwright smoke test
-│   └── lib/                shared test client
+├── scripts/
+│   ├── bump.sh             version bump and CHANGELOG section
+│   ├── package.sh          release tarball
+│   └── ci/                 CI helpers
+├── VERSION, CHANGELOG.md
 ├── docs/                   logo and screenshots
-└── .github/workflows/      ci.yml, e2e.yml, auto-release.yml
+└── .github/workflows/      ci.yml, e2e.yml, release.yml
 ```
 
 ## Contributing
@@ -323,7 +338,8 @@ Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) fi
 
 1. Open an issue describing the bug or the change.
 2. Open a pull request that closes it (`Closes #N`), with a [Conventional Commits](https://www.conventionalcommits.org) title such as `fix(server): refuse empty names` or `feat(web): show traffic per day`. CI checks the title.
-3. Make sure `bun run check`, `bun test`, `bun run build` and `bun run i18n` pass, and keep English and French in step.
+3. Make sure `cargo clippy --all-targets -- -D warnings` and `cargo test` pass in `server/`, and `bun run typecheck`, `bun run build` and `bun run i18n` in `web/`, and keep English and French in step.
+4. If the change should ship, bump the version with `./scripts/bump.sh` and fill in its CHANGELOG section.
 
 ## Security
 
@@ -336,6 +352,6 @@ Please report vulnerabilities privately through [GitHub security advisories](htt
 
 ## License
 
-Boukarou is free software under the [MIT License](LICENSE).
+Boukarou is free software under the [GNU Affero General Public License v3.0 or later](LICENSE) (AGPL-3.0-or-later). If you run a modified version for others over a network, you must offer them its source code.
 
-Copyright (c) 2026 KmerHosting LLC.
+Copyright (C) 2026 KmerHosting LLC.

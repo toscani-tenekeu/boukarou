@@ -26,7 +26,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
     response = await fetch(path, {
       method,
       headers: {
-        'x-lang': lang.value,
+        'x-lang': lang(),
         ...(method === 'GET' ? {} : { 'x-boukarou': '1' }),
         ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
       },
@@ -34,7 +34,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
       credentials: 'same-origin',
     })
   } catch {
-    throw new ApiError(lang.value === 'fr' ? 'Le serveur ne répond pas.' : 'The server is not responding.', 0)
+    throw new ApiError(lang() === 'fr' ? 'Le serveur ne répond pas.' : 'The server is not responding.', 0)
   }
   const data = await response.json().catch(() => null)
   if (!response.ok) {

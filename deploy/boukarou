@@ -3,7 +3,8 @@
 set -Eeuo pipefail
 APP=/opt/boukarou
 ENV_FILE=/etc/boukarou/boukarou.env
-BUN=/usr/local/bin/bun
+SERVER=$APP/bin/boukarou-server
+REPO="${BOUKAROU_REPO:-toscani-tenekeu/boukarou}"
 [[ "${EUID:-$(id -u)}" -eq 0 ]] || { echo "Run as root: sudo boukarou $*" >&2; exit 1; }
 [[ -f "$ENV_FILE" ]] || { echo "Boukarou is not installed (missing $ENV_FILE)." >&2; exit 1; }
 set -a
@@ -23,7 +24,7 @@ case "${1:-help}" in
     lxd_version() { lxc version 2>/dev/null | awk '/Server/{print $3}'; }
     check "service running" "service not running (journalctl -u boukarou -n 50)" systemctl is-active --quiet boukarou
     check "panel answers on port ${PORT}" "panel does not answer on port ${PORT}" wait_health 5
-    ok "bun $("$BUN" --version)"
+    ok "boukarou-server $(cat "$APP/VERSION" 2>/dev/null || echo '?')"
     if command -v lxc >/dev/null && lxc query /1.0 >/dev/null 2>&1; then ok "LXD reachable ($(lxd_version))"; else bad "LXD not reachable"; fi
     check "LXD project ${BOUKAROU_PROJECT:-boukarou}" "LXD project ${BOUKAROU_PROJECT:-boukarou} missing (restart the service)" \
       lxc project show "${BOUKAROU_PROJECT:-boukarou}"
@@ -32,20 +33,48 @@ case "${1:-help}" in
     [[ "$driver" == "dir" ]] && echo "    note: the dir driver does not enforce disk sizes"
     command -v nginx >/dev/null && ok "nginx installed (custom domains)" || echo "  - nginx not installed: custom domains are disabled"
     command -v certbot >/dev/null && ok "certbot installed" || echo "  - certbot not installed: custom domains are disabled"
-    cd "$APP" && "$BUN" server/cli.ts info | sed 's/^/    /'
+    cd "$APP" && "$SERVER" info | sed 's/^/    /'
     ;;
   update)
-    cd "$APP"
-    git fetch --depth 1 origin "${BOUKAROU_BRANCH:-main}"
-    git reset --hard FETCH_HEAD
-    "$BUN" upgrade >/dev/null 2>&1 || true
-    "$BUN" run build
-    systemctl restart boukarou
-    wait_health 20 || true
-    echo "Updated to $("$BUN" -p "require('./package.json').version")."
+    # sudo boukarou update [X.Y.Z]   the latest release, or that one. BOUKAROU_TARBALL=file installs a local build.
+    arch=$(uname -m)
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    if [[ -n "${BOUKAROU_TARBALL:-}" ]]; then
+      cp "$BOUKAROU_TARBALL" "$work/boukarou.tar.gz"
+    else
+      asset="boukarou-linux-$arch.tar.gz"
+      if [[ -n "${2:-}" ]]; then url="https://github.com/$REPO/releases/download/v${2#v}/$asset"
+      else url="https://github.com/$REPO/releases/latest/download/$asset"; fi
+      curl -fL --retry 3 -o "$work/boukarou.tar.gz" "$url"
+      curl -fsSL --retry 3 -o "$work/boukarou.tar.gz.sha256" "$url.sha256"
+      (cd "$work" && sed "s/ .*$/  boukarou.tar.gz/" boukarou.tar.gz.sha256 | sha256sum -c --quiet -) \
+        || { echo "The download is corrupt. Nothing changed." >&2; exit 1; }
+    fi
+    tar -xzf "$work/boukarou.tar.gz" -C "$work"
+    [[ -x "$work/boukarou/bin/boukarou-server" ]] || { echo "The archive has no boukarou-server. Nothing changed." >&2; exit 1; }
+    before=$(cat "$APP/VERSION" 2>/dev/null || echo '?')
+    systemctl stop boukarou
+    rm -rf "$APP.old" && mv "$APP" "$APP.old" && mv "$work/boukarou" "$APP"
+    install -m 644 "$APP/deploy/boukarou.service" /etc/systemd/system/boukarou.service
+    grep -q '^BOUKAROU_WEB_DIST=' "$ENV_FILE" || echo "BOUKAROU_WEB_DIST=$APP/web/dist" >> "$ENV_FILE"
+    systemctl daemon-reload
+    systemctl start boukarou
+    if wait_health 20; then
+      rm -rf "$APP.old"
+      echo "Updated from $before to $(cat "$APP/VERSION")."
+      install -m 755 "$APP/deploy/boukarou" /usr/local/bin/boukarou
+    else
+      echo "The new version did not start; going back to $before." >&2
+      systemctl stop boukarou || true
+      rm -rf "$APP" && mv "$APP.old" "$APP"
+      install -m 644 "$APP/deploy/boukarou.service" /etc/systemd/system/boukarou.service
+      systemctl daemon-reload && systemctl start boukarou
+      exit 1
+    fi
     ;;
   logs) exec journalctl -u boukarou -f ;;
   restart) systemctl restart boukarou && wait_health 20 && echo "Restarted." ;;
   uninstall) exec bash "$APP/deploy/uninstall.sh" "${@:2}" ;;
-  *) cd "$APP" && exec "$BUN" server/cli.ts "$@" ;;
+  *) cd "$APP" && exec "$SERVER" "${@:-help}" ;;
 esac

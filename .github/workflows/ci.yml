@@ -1,5 +1,9 @@
 name: CI
-# Fast checks on every pull request and on main. The auto-release workflow waits for this one.
+# Fast checks on every pull request and on main:
+#   version  a changed VERSION goes up, matches the server and the web, and has its CHANGELOG section
+#   rust     rustfmt, clippy (warnings are errors) and the server's tests
+#   web      the SolidJS interface type-checks, builds and has every French translation
+#   shell    the installer and the `boukarou` command pass bash -n and ShellCheck
 on:
   push:
     branches: [main]
@@ -18,44 +22,71 @@ defaults:
     shell: bash
 
 jobs:
-  check:
-    name: Check (${{ matrix.os }})
+  version:
+    name: Version and changelog
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: git fetch -q --depth=1 origin "${{ github.base_ref }}"
+      - run: scripts/ci/version-check.sh FETCH_HEAD
+
+  rust:
+    name: Rust server (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-22.04, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - name: Formatting (cargo fmt)
+        run: cargo fmt --check
+      - name: Lints (cargo clippy)
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Unit, CLI and API tests (cargo test)
+        run: cargo test --locked
+
+  web:
+    name: SolidJS interface
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version-file: .bun-version
-
-      - name: Install dependencies
-        run: |
-          bun install --frozen-lockfile
-          cd web && bun install --frozen-lockfile
-
-      - name: Type-check server and tests (tsc)
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - name: Type-check (tsc)
         run: bun run typecheck
-
-      - name: Type-check web (vue-tsc)
-        working-directory: web
-        run: bunx vue-tsc -b
-
-      - name: Unit and API tests (bun test)
-        run: bun test
-
-      - name: Web production build
+      - name: Production build (vite)
         run: bun run build
-
-      - name: French translations are complete (bun run i18n)
+      - name: French translations are complete
         run: bun run i18n
 
-      - name: Shell scripts (bash -n and ShellCheck)
+  shell:
+    name: Shell scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: bash -n and ShellCheck
         run: |
-          scripts=(deploy/*.sh deploy/boukarou)
+          scripts=(deploy/*.sh deploy/boukarou scripts/*.sh scripts/ci/*.sh)
           for f in "${scripts[@]}"; do bash -n "$f"; done
           shellcheck --version | head -2
           shellcheck -x "${scripts[@]}"

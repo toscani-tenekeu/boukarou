@@ -37,9 +37,13 @@ jobs:
       BOUKAROU_MANAGE_UFW: 'false'
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version-file: .bun-version
+          bun-version: latest
 
       - name: Install LXD 5.21
         run: |
@@ -58,16 +62,17 @@ jobs:
           lxc storage list
           sudo apt-get install -y -q sshpass
 
-      - name: Install dependencies and build the web interface
+      - name: Build the release (server and web interface)
         run: |
-          bun install --frozen-lockfile
-          bun run build
+          (cd web && bun install --frozen-lockfile && bun run build)
+          (cd server && cargo build --release --locked)
 
       - name: Start the server (scratch project, bridge and data directory)
         run: |
           data="$RUNNER_TEMP/boukarou-data"
           echo "BOUKAROU_DATA_DIR=$data" >> "$GITHUB_ENV"
-          BOUKAROU_DATA_DIR="$data" nohup bun server/index.ts > "$RUNNER_TEMP/server.log" 2>&1 &
+          BOUKAROU_DATA_DIR="$data" BOUKAROU_WEB_DIST="$GITHUB_WORKSPACE/web/dist" \
+            nohup server/target/release/boukarou-server serve > "$RUNNER_TEMP/server.log" 2>&1 &
           for _ in $(seq 1 60); do
             curl -fsS "http://127.0.0.1:$PORT/api/health" && break
             sleep 1
@@ -77,13 +82,15 @@ jobs:
           cat "$RUNNER_TEMP/server.log"
 
       - name: Web interface smoke test (Playwright)
+        working-directory: web
         run: |
           bunx playwright install --with-deps chromium
           bun run test:ui
 
       - name: API end-to-end test (containers, console, snapshots, limits, CLI)
         if: ${{ !cancelled() }}
-        run: bun run test:e2e
+        working-directory: server
+        run: cargo test --release --locked --test e2e_lxd -- --ignored --nocapture --test-threads=1
 
       - name: Nothing is left in the scratch project
         if: ${{ !cancelled() }}
@@ -104,8 +111,8 @@ jobs:
         with:
           name: playwright-${{ matrix.os }}
           path: |
-            playwright-report/
-            test-results/
+            web/playwright-report/
+            web/test-results/
           if-no-files-found: ignore
 
   installer:
@@ -120,26 +127,34 @@ jobs:
       PANEL: http://127.0.0.1:1974
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
 
-      - name: Let the installer clone this checkout
+      - name: Build the release tarball (scripts/package.sh)
         run: |
-          # The installer clones BOUKAROU_REPO at BOUKAROU_BRANCH; point it at the code under test.
-          git checkout -B ci-install
-          sudo git config --system --add safe.directory '*'
+          scripts/package.sh "$RUNNER_TEMP/dist"
+          echo "TARBALL=$RUNNER_TEMP/dist/boukarou-linux-$(uname -m).tar.gz" >> "$GITHUB_ENV"
+          tar -tzf "$RUNNER_TEMP/dist/boukarou-linux-$(uname -m).tar.gz" | head -20
 
       - name: Run deploy/install.sh unattended
         run: |
-          sudo env BOUKAROU_REPO="file://$GITHUB_WORKSPACE" BOUKAROU_BRANCH=ci-install BOUKAROU_POOL_SIZE=12GB \
+          sudo env BOUKAROU_TARBALL="$TARBALL" BOUKAROU_POOL_SIZE=12GB \
             bash deploy/install.sh 2>&1 | tee "$RUNNER_TEMP/install.log"
 
       - name: The systemd service answers on port 1974
         run: |
           systemctl is-active boukarou
           systemctl is-enabled boukarou
-          sudo ss -ltnp 'sport = :1974' | grep -q bun
+          sudo ss -ltnp 'sport = :1974' | grep -q boukarou-serve
           curl -fsS "$PANEL/api/health"
           curl -fsS "$PANEL/" | grep -q '<div id="app">'
           sudo grep -q '^BOUKAROU_DATA_DIR=/var/lib/boukarou$' /etc/boukarou/boukarou.env
+          test "$(cat /opt/boukarou/VERSION)" = "$(cat VERSION)"
 
       - name: Sign in with the password the installer printed
         run: |
@@ -174,12 +189,13 @@ jobs:
 
       - name: boukarou update
         run: |
-          sudo boukarou update
+          sudo env BOUKAROU_TARBALL="$TARBALL" boukarou update
           curl -fsS "$PANEL/api/health"
+          sudo test ! -e /opt/boukarou.old
 
       - name: The installer can run again
         run: |
-          sudo env BOUKAROU_REPO="file://$GITHUB_WORKSPACE" BOUKAROU_BRANCH=ci-install \
+          sudo env BOUKAROU_TARBALL="$TARBALL" \
             bash deploy/install.sh 2>&1 | tee "$RUNNER_TEMP/install2.log"
           grep -q 'Password:  (unchanged' "$RUNNER_TEMP/install2.log"
           curl -fsS "$PANEL/api/health"
