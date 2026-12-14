@@ -1,6 +1,7 @@
 data/
 node_modules/
 web/dist/
+server/target/
 *.log
 .DS_Store
 playwright-report/

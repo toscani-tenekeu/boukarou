@@ -1,0 +1,105 @@
+# Publishes a release when a new version reaches main: when VERSION names a version with no vX.Y.Z
+# tag yet, it builds the x86_64 and aarch64 tarballs (scripts/package.sh, on Ubuntu 22.04 so the
+# binary runs on 22.04 and later), creates the tag on that commit and the release "Boukarou X.Y.Z"
+# with that version's CHANGELOG.md section as its notes and the tarballs attached, marked Latest.
+# The installer and `boukarou update` download those tarballs. An unchanged or already released
+# version does nothing.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Is the version new?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      new: ${{ steps.v.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          set -euo pipefail
+          v=$(tr -d '[:space:]' < VERSION)
+          [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::VERSION is not X.Y.Z: '$v'"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$v" >/dev/null; then
+            echo "v$v already exists: nothing to release."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The server and the web interface carry the same version, and the changelog has its notes.
+          grep -q "^version = \"$v\"" server/Cargo.toml || { echo "::error::server/Cargo.toml is not at $v"; exit 1; }
+          grep -q "\"version\": \"$v\"" web/package.json || { echo "::error::web/package.json is not at $v"; exit 1; }
+          grep -qE "^## $v( |$)" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $v"; exit 1; }
+          echo "new=true" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.os }})
+    needs: check
+    if: needs.check.outputs.new == 'true'
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Build the tarball
+        run: scripts/package.sh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarball-${{ matrix.os }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: Tag and publish
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tarball-*
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          v="$VERSION"
+          ls -l dist
+          # Notes: the "## X.Y.Z (date)" section of CHANGELOG.md, without the blank lines around it.
+          awk -v h="## $v" '$0 == h || index($0, h " ") == 1 { f = 1; next } /^## / { f = 0 } f' CHANGELOG.md \
+            | sed -e '/./,$!d' | tac | sed -e '/./,$!d' | tac > notes.md
+          [ -s notes.md ] || { echo "::error::CHANGELOG.md has no section for $v"; exit 1; }
+          gh release create "v$v" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Boukarou $v" --notes-file notes.md --latest \
+            dist/boukarou-linux-*.tar.gz dist/boukarou-linux-*.tar.gz.sha256
+          echo "Published v$v at $GITHUB_SHA."

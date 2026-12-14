@@ -9,11 +9,11 @@
 #   BOUKAROU_EMAIL=you@example.com      Let's Encrypt contact (optional)
 #   BOUKAROU_NO_DOMAINS=1         skip nginx/certbot (disables custom domains for containers)
 #   BOUKAROU_POOL_SIZE=100GB      size of the btrfs storage pool created for a fresh LXD
-#   BOUKAROU_BRANCH=main
+#   BOUKAROU_VERSION=4.0.0        a release to install (default: the latest)
+#   BOUKAROU_TARBALL=/path/boukarou-linux-x86_64.tar.gz   install a local build (scripts/package.sh)
 set -Eeuo pipefail
 
-REPO="${BOUKAROU_REPO:-https://github.com/toscani-tenekeu/boukarou.git}"
-BRANCH="${BOUKAROU_BRANCH:-main}"
+REPO="${BOUKAROU_REPO:-toscani-tenekeu/boukarou}"
 PORT="${BOUKAROU_PORT:-1974}"
 APP=/opt/boukarou
 CONF=/etc/boukarou
@@ -41,17 +41,12 @@ say "Installing system packages"
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
 APT=(apt-get -o Acquire::Retries=3 -q)
 "${APT[@]}" update
-"${APT[@]}" install -y ca-certificates curl git snapd btrfs-progs
+"${APT[@]}" install -y ca-certificates curl tar snapd btrfs-progs
 
-# Bun runs the panel and builds the interface.
-BUN=/usr/local/bin/bun
-if [[ ! -x "$BUN" ]]; then
-  say "Installing Bun"
-  "${APT[@]}" install -y unzip
-  curl -fsSL https://bun.sh/install | BUN_INSTALL=/opt/bun bash >/dev/null
-  ln -sf /opt/bun/bin/bun "$BUN"
-fi
-"$BUN" --version >/dev/null || die "Bun could not be installed."
+case "$(uname -m)" in
+  x86_64 | aarch64) ARCH=$(uname -m) ;;
+  *) die "Boukarou runs on x86_64 and aarch64 (found $(uname -m))." ;;
+esac
 
 WITH_DOMAINS=1
 [[ -n "${BOUKAROU_NO_DOMAINS:-}" ]] && WITH_DOMAINS=0
@@ -90,17 +85,31 @@ fi
 lxc query /1.0 >/dev/null || die "LXD does not answer."
 
 say "Installing Boukarou"
-install -d -m 755 "$APP" "$CONF"
+install -d -m 755 "$CONF"
 install -d -m 700 "$DATA"
-if [[ -d "$APP/.git" ]]; then
-  git -C "$APP" fetch --depth 1 origin "$BRANCH"
-  git -C "$APP" reset --hard FETCH_HEAD
+work=$(mktemp -d)
+if [[ -n "${BOUKAROU_TARBALL:-}" ]]; then
+  cp "$BOUKAROU_TARBALL" "$work/boukarou.tar.gz"
 else
-  rm -rf "$APP"
-  git clone --depth 1 --branch "$BRANCH" "$REPO" "$APP"
+  asset="boukarou-linux-$ARCH.tar.gz"
+  if [[ -n "${BOUKAROU_VERSION:-}" ]]; then
+    url="https://github.com/$REPO/releases/download/v${BOUKAROU_VERSION#v}/$asset"
+  else
+    url="https://github.com/$REPO/releases/latest/download/$asset"
+  fi
+  echo "Downloading $url"
+  curl -fL --retry 3 -o "$work/boukarou.tar.gz" "$url"
+  curl -fsSL --retry 3 -o "$work/boukarou.tar.gz.sha256" "$url.sha256"
+  (cd "$work" && sed "s/ .*$/  boukarou.tar.gz/" boukarou.tar.gz.sha256 | sha256sum -c --quiet -) || die "The download is corrupt."
 fi
+tar -xzf "$work/boukarou.tar.gz" -C "$work"
+[[ -x "$work/boukarou/bin/boukarou-server" ]] || die "The release archive has no boukarou-server."
+systemctl stop boukarou 2>/dev/null || true
+# Boukarou 3.x was a git checkout run by Bun; the Rust release replaces it (data in $DATA is kept).
+rm -rf "$APP"
+mv "$work/boukarou" "$APP"
+rm -rf "$work"
 cd "$APP"
-"$BUN" run build
 
 HOST=0.0.0.0
 [[ -n "${BOUKAROU_DOMAIN:-}" ]] && HOST=127.0.0.1
@@ -110,7 +119,7 @@ NODE_ENV=production
 PORT=$PORT
 HOST=$HOST
 BOUKAROU_DATA_DIR=$DATA
-BOUKAROU_BRANCH=$BRANCH
+BOUKAROU_WEB_DIST=$APP/web/dist
 ${BOUKAROU_DOMAIN:+BOUKAROU_RESERVED_DOMAINS=$BOUKAROU_DOMAIN}
 ENV
 install -m 644 deploy/boukarou.service /etc/systemd/system/boukarou.service
@@ -185,5 +194,6 @@ else
   echo "  Password:  (unchanged; reset it with: sudo boukarou reset-admin-password)"
 fi
 echo
+echo "  Version:   $(cat "$APP/VERSION")"
 echo "  Manage:    sudo boukarou doctor | update | reset-admin-password | logs"
 echo "────────────────────────────────────────────────────────"

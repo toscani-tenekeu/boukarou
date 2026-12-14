@@ -16,7 +16,7 @@ export const rate = (n: number) => `${bytes(n)}/s`
 
 export const memory = (mb: number) => (mb >= 1024 ? `${+(mb / 1024).toFixed(mb % 1024 ? 2 : 0)} GB` : `${mb} MB`)
 
-const locale = () => (lang.value === 'fr' ? 'fr-FR' : 'en-GB')
+const locale = () => (lang() === 'fr' ? 'fr-FR' : 'en-GB')
 
 export function date(ms: number | null | undefined) {
   if (!ms) return '-'
@@ -30,7 +30,7 @@ export const shortDate = (ms: number) =>
 export function ago(ms: number | null | undefined) {
   if (!ms) return '-'
   const s = Math.round((Date.now() - ms) / 1000)
-  const rtf = new Intl.RelativeTimeFormat(lang.value, { numeric: 'auto' })
+  const rtf = new Intl.RelativeTimeFormat(lang(), { numeric: 'auto' })
   if (s < 60) return rtf.format(-s, 'second')
   if (s < 3600) return rtf.format(-Math.round(s / 60), 'minute')
   if (s < 86400) return rtf.format(-Math.round(s / 3600), 'hour')
