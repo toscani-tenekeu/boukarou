@@ -309,7 +309,7 @@ pub fn console_run(base: &str, cookie: &str, id: &str, command: &str, until: &Re
 #[test]
 fn totp_matches_the_rfc_6238_test_vectors() {
     // RFC 6238 appendix B, SHA-1, secret "12345678901234567890", last 6 digits.
-    let secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+    let secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"; // gitleaks:allow (public RFC test vector)
     assert_eq!(totp_at(secret, 59_000), "287082");
     assert_eq!(totp_at(secret, 1_111_111_109_000), "081804");
     assert_eq!(totp_at(secret, 1_234_567_890_000), "005924");

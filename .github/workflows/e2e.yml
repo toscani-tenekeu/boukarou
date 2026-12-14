@@ -139,7 +139,8 @@ jobs:
         run: |
           scripts/package.sh "$RUNNER_TEMP/dist"
           echo "TARBALL=$RUNNER_TEMP/dist/boukarou-linux-$(uname -m).tar.gz" >> "$GITHUB_ENV"
-          tar -tzf "$RUNNER_TEMP/dist/boukarou-linux-$(uname -m).tar.gz" | head -20
+          tar -tzf "$RUNNER_TEMP/dist/boukarou-linux-$(uname -m).tar.gz" | grep -v '^boukarou/web/dist/.'
+          tar -tzf "$RUNNER_TEMP/dist/boukarou-linux-$(uname -m).tar.gz" | grep -x 'boukarou/bin/boukarou-server' >/dev/null
 
       - name: Run deploy/install.sh unattended
         run: |

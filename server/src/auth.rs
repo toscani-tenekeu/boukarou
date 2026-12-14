@@ -265,7 +265,9 @@ pub fn new_totp_secret() -> String {
     rand::fill(&mut bytes[..]);
     let bits: String = bytes.iter().map(|b| format!("{b:08b}")).collect();
     bits.as_bytes()
-        .chunks_exact(5)
+        .as_chunks::<5>()
+        .0
+        .iter()
         .map(|c| B32[usize::from_str_radix(std::str::from_utf8(c).unwrap_or("0"), 2).unwrap_or(0)] as char)
         .collect()
 }
@@ -278,7 +280,9 @@ fn b32decode(text: &str) -> Vec<u8> {
         }
     }
     bits.as_bytes()
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .map(|c| u8::from_str_radix(std::str::from_utf8(c).unwrap_or("0"), 2).unwrap_or(0))
         .collect()
 }
